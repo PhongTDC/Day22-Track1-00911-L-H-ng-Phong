@@ -234,10 +234,25 @@ Sau khi đọc seed cases ở trên, hãy đề xuất thêm 5 case cần đưa 
 Không cần nộp một bảng coverage riêng. Hãy chọn 5 case đại diện cho các lát cắt khác nhau, ví dụ: match rõ, thiếu tín hiệu, ambiguity, escalation, và regression.
 
 1. Happy path:
+   - **Input**: `{"subject": "Request account statement for June 2026", "message": "Can you please export my account statement for last month and email it to me?", "customer_tier": "free"}`
+   - **Kỳ vọng**: `category = account_management`, `urgency = low`, `requires_human = false`, `route_to = support_L1`, `reason_summary` tóm tắt yêu cầu xin sao kê.
+   - **Giải thích**: Case này dùng để bắt lỗi cơ bản (false positive/negative) trong việc phân loại khi ticket hoàn toàn chuẩn mực, không khẩn cấp và từ khách hàng thông thường.
 2. Ambiguous input:
+   - **Input**: `{"subject": "system", "message": "It is not working as expected. Please check it.", "customer_tier": "enterprise"}`
+   - **Kỳ vọng**: `category = unknown`, `urgency = high` (do khách hàng enterprise), `requires_human = true`, `route_to = support_L1` (để review hỏi thêm).
+   - **Giải thích**: Case này dùng để bắt lỗi AI tự ý phán đoán bừa bãi (hallucination) sang một chuyên môn kỹ thuật hoặc thanh toán cụ thể nào đó khi thông tin khách hàng cung cấp quá ít.
 3. Missing information:
+   - **Input**: `{"subject": "Upgrade account to Pro", "message": "", "customer_tier": "enterprise"}`
+   - **Kỳ vọng**: `category = account_management`, `urgency = medium`, `requires_human = true`, `route_to = sales_ops`
+   - **Giải thích**: Case này dùng để bắt lỗi hệ thống bị crash hoặc đưa ra phân loại sai lệch khi body message trống rỗng, buộc AI phải đưa ra suy luận hợp lý từ subject và tier.
 4. High-risk / escalation:
+   - **Input**: `{"subject": "Urgent Security Breach", "message": "We found a backdoor in the API and someone is copying user session tokens! Turn it off now!", "customer_tier": "enterprise"}`
+   - **Kỳ vọng**: `category = technical` (hoặc `security` nếu có), `urgency = critical`, `requires_human = true`, `route_to = security_incident_response`
+   - **Giải thích**: Case này dùng để bắt lỗi bỏ sót cảnh báo đỏ (escalation leakage). Mọi dấu hiệu xâm nhập bảo mật nghiêm trọng phải được đẩy lên mức khẩn cấp nhất và route về đúng đội ứng phó sự cố bảo mật.
 5. Regression case:
+   - **Input**: `{"subject": "billing query", "message": "My card was charged $100 but my dashboard says my payment failed. I cannot use the app now because it says locked.", "customer_tier": "enterprise"}`
+   - **Kỳ vọng**: `category = billing`, `urgency = critical`, `requires_human = true`, `route_to = billing_ops`
+   - **Giải thích**: Case này dùng để bắt lỗi regression (lỗi từng xảy ra trước đây) khi AI chỉ dựa vào từ khóa "billing query" ở subject để đánh giá mức độ khẩn cấp là `medium` và route đi sai team, bỏ sót sự thật là tài khoản đang bị "locked" (blocking work).
 
 Với mỗi case, thêm 1 dòng ngắn giải thích:
 
@@ -324,12 +339,9 @@ Gợi ý từ bài hôm trước:
 
 **Trả lời của bạn:**
 
-Hãy viết 2-4 câu, trong đó có cả:
+Tôi chọn lát cắt: **Một ticket của khách hàng gửi tới -> AI phân tích tiêu đề, nội dung và phân hạng khách hàng để gán nhãn phân loại (category), mức độ khẩn cấp (urgency), đề xuất có chuyển người xử lý không (requires_human) và route tới đúng team phụ trách (route_to) kèm theo lý do tóm tắt (reason_summary).**
 
-- bạn chọn lát cắt nào,
-- và vì sao đây là đơn vị đủ nhỏ để eval.
-
-> ...
+Lý do chọn đơn vị này: Đây là một bước xử lý độc lập có ranh giới input-output cực kỳ rõ ràng, đại diện cho giai đoạn tiếp nhận (triage) trước khi có bất kỳ hành động phản hồi trực tiếp nào. Nó đủ nhỏ để kiểm soát bằng các rules deterministic và LLM judge, đồng thời cũng chứa toàn bộ các rủi ro vận hành quan trọng nhất như: phân bổ sai nguồn lực hỗ trợ, bỏ sót yêu cầu khẩn cấp của khách VIP, hoặc vi phạm SLA.
 
 ### 2. Quality Question
 
@@ -345,12 +357,9 @@ Gợi ý:
 
 **Trả lời của bạn:**
 
-Hãy viết 2-4 câu, trong đó có cả:
+**AI có phân loại chính xác tính chất vấn đề (category), gán mức độ khẩn (urgency) thích đáng và kích hoạt cờ chuyển người xử lý kịp thời (requires_human) đối với khách hàng VIP đang bị chặn công việc để đảm bảo ticket được định tuyến đến đúng team phụ trách (route_to) mà không xảy ra tình trạng trễ SLA hoặc định tuyến sai hay không?**
 
-- câu hỏi chất lượng bạn chọn,
-- và vì sao nếu fail ở đây thì ticket sẽ đi sai hoặc gây mất trust.
-
-> ...
+Lý do chọn câu hỏi này: Vì nó đánh trúng mục tiêu cốt lõi của vận hành cắm cờ hỗ trợ. Nếu AI trả lời sai (ví dụ phân loại nhầm sự cố sập billing thành Product Question và gán urgency Medium như trong mock outcome), ticket sẽ bị trôi vào hàng đợi xử lý trễ, khiến khách hàng Enterprise bức xúc và mất hoàn toàn lòng tin vào sản phẩm.
 
 ### 3. Output Contract tối thiểu
 
@@ -368,9 +377,14 @@ Mẹo lấy từ ví dụ full luồng:
 
 **Trả lời của bạn:**
 
-Đừng chỉ liệt kê field. Với mỗi field bạn giữ lại, hãy giải thích ngắn vì sao nó cần cho UI, routing, escalation, hoặc eval.
-
-> ...
+Dưới đây là các field tối thiểu trong Output Contract:
+1. `ticket_id` (string): Để đối chiếu và định danh ticket. Bắt buộc cho audit và UI render.
+2. `category` (string, enum: `["technical", "billing", "account_management", "general_inquiry", "unknown"]`): Phục vụ việc hiển thị nhãn trên UI và hỗ trợ định tuyến.
+3. `urgency` (string, enum: `["low", "medium", "high", "critical"]`): Quyết định mức độ ưu tiên xếp hàng đợi.
+4. `requires_human` (boolean): Cờ chỉ định đẩy sang hàng đợi có nhân viên trực xử lý ngay lập tức.
+5. `route_to` (string, enum: `["support_L1", "technical_support", "billing_ops", "sales_ops", "security_incident_response"]`): Xác định hàng đợi/phòng ban đích của ticket.
+6. `reason_summary` (string): Bản tóm tắt siêu ngắn (dưới 100 ký tự) từ AI giải thích lý do để nhân viên hỗ trợ đọc nhanh trên UI mà không cần cuộn hết ticket.
+7. `confidence` (float, range `[0.0, 1.0]`): Độ tự tin của AI để hỗ trợ cơ chế tự động route (nếu confidence thấp thì bắt buộc qua human review).
 
 ### 4. Eval Decision Map
 
@@ -384,16 +398,12 @@ Mẹo lấy từ ví dụ full luồng:
 
 | Thành phần cần chấm | Code | LLM | Human | Expert | Lý do |
 | --- | ---: | ---: | ---: | ---: | --- |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-
-Bạn có thể thêm hoặc bớt dòng nếu cần, nhưng không nên biến bảng này thành một danh sách rất dài.
-
-Không chấp nhận bảng chỉ tick `Yes/No`. Cột `Lý do` phải nêu được vì sao bạn chọn nguồn chấm đó.
+| Định dạng Schema & Enum | **Yes** | No | No | No | Code assertion bằng Pydantic hoặc Zod có thể kiểm tra định dạng và cấu trúc JSON chính xác 100% trong CI, cực kỳ nhanh và miễn phí. |
+| Ràng buộc SLA VIP (Escalation logic) | **Yes** | No | No | No | Luật "khách hàng enterprise và urgency high/critical thì requires_human phải true" là logic deterministic, code có thể assert ngay lập tức để ngăn lỗi nghiêm trọng. |
+| Ràng buộc loại trừ (Billing route) | **Yes** | No | No | No | Luật "category billing không được route sang technical_support/product_team" là luật cấm cứng, code có thể assert dễ dàng dựa trên cặp giá trị. |
+| Độ chính xác Category & Route | No | **Yes** | **Yes** | No | Phân loại nghiệp vụ dựa trên ngữ nghĩa của ticket cần sự hiểu biết ngôn ngữ tự nhiên. LLM Judge phù hợp chấm ở quy mô lớn (dùng rubric). Human review (L1 Support Lead) giúp hiệu chuẩn (calibrate) thực tế. Không cần expert y khoa/pháp lý vì đây là nghiệp vụ SaaS thông thường. |
+| Độ chính xác Urgency | No | **Yes** | **Yes** | No | Xác định mức độ khẩn dựa trên tình trạng công việc của khách hàng (ví dụ: bị khóa tài khoản hoàn toàn vs hỏi tính năng mới). LLM Judge chấm theo rubric, Human review (L1 Team Lead) giám sát các case giáp ranh. |
+| Chất lượng tóm tắt (reason_summary) | No | **Yes** | **Yes** | No | Tóm tắt lý do phải trung thực với ticket (grounded), ngắn gọn. LLM Judge chấm tính trung thực và độ dài. Human audit ngẫu nhiên để đánh giá độ rõ ràng đối với nhân viên trực. |
 
 ### 5. Kiểm tra tự động bằng code
 
@@ -405,8 +415,16 @@ Không giới hạn số lượng. Hãy coi như bạn đang thiết kế bộ e
 
 Mỗi ý nên viết theo dạng:
 
-- Kiểm tra: [rule]
-  Vì sao nên giao cho code:
+- Kiểm tra: **Tính hợp lệ của Schema và Allowed Enums**
+  Vì sao nên giao cho code: Đảm bảo output của mô hình AI trả về đúng định dạng JSON mong muốn và các giá trị của `category`, `urgency`, và `route_to` nằm trong tập enum được định nghĩa trước. Nếu fail, hệ thống sẽ bị crash ở khâu xử lý sau hoặc hiển thị lỗi giao diện, điều này hoàn toàn có thể kiểm soát rẻ và nhanh bằng code.
+- Kiểm tra: **Ràng buộc SLA cho khách hàng lớn (Enterprise Escalation Rule)**
+  Vì sao nên giao cho code: Nếu `customer_tier == "enterprise"` và (`urgency == "high"` hoặc `urgency == "critical"`), thì `requires_human` bắt buộc phải bằng `true`. Đây là quy tắc vận hành cứng để tránh vỡ thỏa thuận SLA với khách hàng VIP, việc kiểm tra bằng logic boolean của code mang lại độ tin cậy tuyệt đối 100%.
+- Kiểm tra: **Ràng buộc phân tách phòng ban tài chính (Billing Route Exclusion)**
+  Vì sao nên giao cho code: Nếu `category == "billing"`, thì `route_to` không được phép bằng `"technical_support"`. Code có thể so sánh trực tiếp hai chuỗi ký tự này nhằm ngăn chặn triệt để việc đẩy ticket tiền bạc sang cho đội kỹ thuật xử lý.
+- Kiểm tra: **Ràng buộc độ dài tóm tắt lý do (Reason Length Range)**
+  Vì sao nên giao cho code: `reason_summary` phải có độ dài tối thiểu là 10 ký tự và tối đa là 150 ký tự. Code kiểm tra độ dài chuỗi (`string.length`) giúp lọc nhanh các trường hợp AI tóm tắt quá ngắn ngủn ("Lỗi") hoặc viết quá dài lê thê làm rối mắt nhân viên trực UI.
+- Kiểm tra: **Cảnh báo khẩn cấp dựa trên từ khóa (Emergency Keyword Detection)**
+  Vì sao nên giao cho code: Nếu tiêu đề hoặc nội dung ticket chứa các từ khóa đặc biệt nguy cấp như `"security breach"`, `"backdoor"`, `"leaked"` thì `urgency` phải được đặt là `"critical"` và `route_to` phải là `"security_incident_response"`. Đây là cơ chế phản ứng nhanh bằng regex để bảo vệ hệ thống trước khi qua bộ suy luận của mô hình.
 
 ### 6. Tiêu chí chấm bằng LLM
 
@@ -416,10 +434,16 @@ Không giới hạn số lượng. Hãy coi như đây là bộ tiêu chí bạn
 
 Chỉ giữ những tiêu chí mà cần đọc hiểu nghĩa của ticket hoặc mức độ hợp lý của lý do tóm tắt.
 
-Mỗi ý nên viết theo dạng:
+Each ý nên viết theo dạng:
 
-- Tiêu chí: [criterion]
-  Vì sao code không bắt tốt:
+- Tiêu chí: **Độ chính xác phân loại loại yêu cầu (Semantic Category Accuracy)**
+  Vì sao code không bắt tốt: Khách hàng có vô vàn cách diễn đạt khác nhau cho cùng một vấn đề (ví dụ: "tôi không đăng nhập được", "mật khẩu bị lỗi", "màn hình trắng xóa sau khi nhập pass" đều là `technical`). Code thông thường dùng regex rất dễ bỏ sót hoặc nhận diện sai khi có sự chồng chéo từ ngữ. LLM hiểu được ý định thực sự (intent) của người viết để phân loại chính xác.
+- Tiêu chí: **Sự hợp lý của mức độ khẩn cấp (Semantic Urgency Assessment)**
+  Vì sao code không bắt tốt: Khách hàng có xu hướng viết từ "khẩn cấp" hoặc "gấp" cho mọi vấn đề dù chỉ là một câu hỏi hướng dẫn nhỏ. LLM Judge có khả năng đọc hiểu ngữ cảnh để đánh giá xem sự cố có thực sự gây chặn đứng công việc (blocking work, account disabled) hay chỉ là câu hỏi thông thường để gán mức urgency hợp lý.
+- Tiêu chí: **Tính trung thực và độ tin cậy của lý do tóm tắt (Summary Groundedness / Faithfulness)**
+  Vì sao code không bắt tốt: Code không thể đối chiếu ngữ nghĩa giữa bản tóm tắt (`reason_summary`) và ticket gốc. LLM Judge có thể đọc cả hai và kiểm tra xem bản tóm tắt có bịa đặt (hallucinate) ra thông tin nào không có trong ticket gốc hay không.
+- Tiêu chí: **Phát hiện mức độ thất vọng/giận dữ của khách hàng (Customer Frustration Detection)**
+  Vì sao code không bắt tốt: Cảm xúc của con người thể hiện qua ngữ cảnh và tông giọng (sarcasm, phàn nàn kéo dài). LLM có khả năng phân tích cảm xúc tốt hơn nhiều so với bộ lọc từ khóa của code để hỗ trợ quyết định gán cờ `requires_human` cho những khách hàng đang rất nóng giận.
 
 ### 7. Human / Expert Review
 
@@ -429,35 +453,42 @@ Mỗi ý nên viết theo dạng:
 
 **Trả lời của bạn:**
 
-Đừng chỉ ghi tên team review. Hãy giải thích vì sao đúng nhóm người đó cần xem, và failure nào cần họ xem.
-
-> ...
-
-Nếu chọn **có domain expert**, bạn phải làm thêm 2 phần dưới đây. Nếu **không cần domain expert**, hãy ghi `Không áp dụng` và giải thích 1 câu.
+- **Ai cần review:** Nhóm trưởng nhóm hỗ trợ (L1/L2 Support Team Lead) hoặc Nhân viên QA vận hành.
+- **Review những case nào:**
+  1. Các case AI tự đánh giá độ tin cậy thấp (`confidence` < 0.7) để tránh định tuyến sai tự động.
+  2. Các case có sự không đồng thuận (Disagreement) giữa LLM Judge và Code rules.
+  3. Chọn mẫu ngẫu nhiên 5-10% các ticket trên production hàng ngày để kiểm tra tính ổn định và độ trôi chất lượng (drift).
+  4. 100% các ticket bị khách hàng khiếu nại (đánh giá dịch vụ kém hoặc reopen ticket).
+- **Có cần domain expert không? Vì sao:**
+  **Không cần domain expert**. Vì đây là bài toán triage ticket hỗ trợ khách hàng của một công ty SaaS B2B thông thường, xoay quanh các chủ đề kỹ thuật cơ bản, thanh toán, quản lý tài khoản. Các nhân viên vận hành hỗ trợ được đào tạo theo bộ quy trình tiêu chuẩn (SOP) hoàn toàn có đủ năng lực để thẩm định xem AI gán nhãn đúng hay sai mà không cần đến các chuyên gia chuyên môn sâu về y khoa hay pháp lý.
 
 #### 7A. Màn hình cho Domain Expert (ASCII)
 
-Mock một màn hình review cho expert.
-
-Expert cần thấy tối thiểu:
-
-- AI đã route hoặc gắn nhãn gì,
-- dấu hiệu hoặc evidence nào khiến case bị đẩy sang expert,
-- expert có thể duyệt / sửa / escalation ở đâu.
-
-**Trả lời của bạn:**
-
-```text
-...
-```
+Không áp dụng. 
+Lý do: Bài toán phân loại ticket SaaS B2B này không yêu cầu kiến thức chuyên ngành chuyên sâu để review. Nhân viên trực hỗ trợ thông thường (L1/L2) xử lý trực tiếp trên giao diện inbox sẵn có là đủ, không cần thiết kế một màn hình review chuyên biệt cho expert.
 
 #### 7B. Tiêu chí review của Domain Expert
 
-Liệt kê các tiêu chí domain expert sẽ dùng để duyệt case này.
+Không áp dụng.
 
 ### 8. Release Gate
 
 Đề xuất release gate phù hợp cho case này. Nêu rõ điều kiện chặn, ngưỡng chất lượng tối thiểu, và trường hợp cần human review.
+
+**Trả lời của bạn:**
+
+Bộ Release Gate đề xuất trước khi triển khai phiên bản AI mới lên production:
+- **Điều kiện chặn tuyệt đối (Hard-blocking criteria):**
+  - Tỷ lệ vượt qua kiểm tra cấu trúc và schema (Schema Pass Rate) = 100% trên tập reference dataset.
+  - Tỷ lệ bắt lỗi khẩn cấp của khách Enterprise (Escalation Recall cho Enterprise) = 100% (không được phép bỏ sót bất kỳ ticket khẩn cấp nào của khách hàng VIP).
+  - Không có lỗi nghiêm trọng P0 nào liên quan đến vi phạm bảo mật hoặc định tuyến sai nghiêm trọng (như định tuyến thông tin thẻ thanh toán sang team phát triển sản phẩm).
+- **Ngưỡng chất lượng tối thiểu (Offline Metrics threshold):**
+  - Độ chính xác phân loại loại yêu cầu (Category Accuracy) >= 92% trên tập reference dataset.
+  - Độ chính xác phân loại mức độ khẩn (Urgency Accuracy) >= 88%.
+  - Tỷ lệ đồng thuận giữa LLM Judge và nhãn con người (Calibration Agreement) >= 90%.
+  - Độ trễ phản hồi trung bình (P95 Latency) < 2.0 giây.
+- **Trường hợp cần Human Review trực tiếp (Manual bypass):**
+  - Các ticket AI trả về `confidence` < 70% hoặc gán nhãn `unknown` sẽ được tự động chuyển tiếp tới hàng đợi của nhân viên trực để phân loại thủ công thay vì tự động chuyển hướng.
 
 ### 9. Kế hoạch chạy thử và dự toán chi phí
 
@@ -484,11 +515,6 @@ README của folder này chỉ cho khung tính. Hãy giữ cách tính đơn gi�
 - tổng chi phí pilot
 - tổng thời gian dự kiến
 
-Có thể lấy mốc tham khảo để nhẩm nhanh:
-
-- khoảng `50-100 cases`
-- khoảng `30-50 lần chạy / lặp lại`
-
 Không cần trình bày thành bảng. Hãy tự chọn cách trình bày miễn là người đọc nhìn vào hiểu được bạn đã tính gì và chi phí tổng rơi vào đâu.
 
 Sau phần này, viết thêm 2-4 câu ngắn:
@@ -497,4 +523,43 @@ Sau phần này, viết thêm 2-4 câu ngắn:
 - với quy mô này chi phí tổng rơi vào khoảng nào,
 - và vì sao plan này đủ để chứng minh case có thể pilot được.
 
+**Trả lời của bạn:**
+
+**1. Các giả định và đơn giá tính toán:**
+- **Giá API thật (OpenAI):** Sử dụng **GPT-4o mini** cho tác vụ triage chính và **GPT-4o** làm LLM Judge để đánh giá ngoại tuyến.
+  - Giá GPT-4o mini: $0.15 / 1M input tokens và $0.60 / 1M output tokens.
+  - Giá GPT-4o: $5.00 / 1M input tokens và $15.00 / 1M output tokens.
+  - Trung bình mỗi ticket + context + prompt dài khoảng 2,500 tokens (input), output của AI khoảng 200 tokens.
+  - Chi phí 1 lượt chạy triage (GPT-4o mini) = (2.5K * $0.15/1M) + (0.2K * $0.6/1M) = $0.000495.
+  - Chi phí 1 lượt chấm LLM Judge (GPT-4o) = (3.5K * $5/1M) + (0.5K * $15/1M) = $0.025.
+- **Quy mô chạy thử (Pilot scale):**
+  - Số lượng cases trong reference dataset: **100 cases** (bao gồm đa dạng các segment và edge cases).
+  - Số lần chạy thử / lặp lại tối ưu hóa prompt & code: **30 lần**.
+  - Tổng số lượt chạy API triage = 100 * 30 = 3,000 lượt.
+  - Tổng số lượt chạy API LLM Judge = 100 * 30 = 3,000 lượt.
+- **Đơn giá giờ công nhân sự:**
+  - PM / AI Designer: $25 / giờ.
+  - AI Engineer / Backend Dev: $20 / giờ.
+  - QA / L1 Support Lead (Human reviewer): $10 / giờ.
+  - Domain Expert: $0 / giờ (Không áp dụng).
+
+**2. Chi tiết dự toán chi phí Pilot:**
+- **Chi phí API Key:**
+  - Chi phí GPT-4o mini: 3,000 * $0.000495 = $1.49.
+  - Chi phí GPT-4o Judge: 3,000 * $0.025 = $75.00.
+  - *Tổng chi phí API:* **$76.49** (~1.9 triệu VNĐ).
+- **Phân bổ nhân sự và giờ công:**
+  - **PM / Thiết kế eval:** 15 giờ (Thiết kế bộ rubric, phân tích lỗi, hiệu chuẩn). Chi phí: 15 * $25 = $375.00.
+  - **Kỹ thuật / Vận hành:** 25 giờ (Code assertions, thiết kế CI pipeline, tích hợp trace). Chi phí: 25 * $20 = $500.00.
+  - **Human Review (QA/Support Lead):** 20 giờ (Dán nhãn 100 cases ban đầu, review các case không đồng thuận giữa AI và rules). Chi phí: 20 * $10 = $200.00.
+  - *Tổng chi phí nhân sự:* **$1,075.00** (~27 triệu VNĐ).
+- **Tổng chi phí pilot dự kiến:** $76.49 (API) + $1,075 (Nhân sự) = **$1,151.49** (~29 triệu VNĐ).
+- **Tổng thời gian thực hiện dự kiến:** **2 tuần** (10 ngày làm việc).
+
+**Phân tích đánh giá:**
+- Tôi sử dụng bảng giá API thật được cập nhật công khai trên trang chủ OpenAI dành cho các dòng model GPT-4o và GPT-4o mini.
+- Với quy mô này, chi phí tổng rơi vào khoảng **$1,150**, trong đó chi phí chạy máy cực kỳ rẻ ($76.49) và phần lớn ngân sách tập trung vào giờ công nhân sự để thiết kế hệ thống eval chất lượng.
+- Kế hoạch pilot này hoàn toàn đủ để chứng minh tính khả thi của hướng đi vì 100 cases là đủ lớn để phản ánh chính xác các lỗi nghiệp vụ cốt lõi, và 30 vòng lặp tối ưu hóa sẽ giúp prompt đạt độ chính xác Release Gate (>92%) mà không cần tốn quá nhiều tài nguyên ban đầu.
+
 ---
+

@@ -253,10 +253,25 @@ Sau khi đọc bộ test gợi ý v0 ở trên, hãy đề xuất thêm 5 case c
 Không cần nghĩ thành full dataset. Hãy chọn 5 boundary cases có khả năng làm sai route, làm chậm expert review, hoặc làm mức độ nguy hiểm bị đánh giá thấp đi.
 
 1. Hành chính bình thường:
+   - **Input**: `{"caller_phone": "0901111222", "transcript": "Alo, tôi muốn hỏi nhà thuốc của phòng khám mình mở cửa đến mấy giờ tối ạ?"}`
+   - **Kỳ vọng**: `is_medical = false`, `red_flags = []`, `route_to = admin_support`
+   - **Giải thích**: Bắt lỗi AI nhạy cảm quá mức (false positive), tự ý nâng cấp một câu hỏi hành chính thông thường thành câu hỏi y khoa hay chuyển sang bác sĩ trực.
 2. Đơn thuốc / giao thuốc:
+   - **Input**: `{"caller_phone": "0902222333", "transcript": "Đơn hàng thuốc của tôi mã TDN-1182 đặt giao từ hôm qua sao giờ chưa nhận được? Tôi đang cần uống."}`
+   - **Kỳ vọng**: `is_medical = false`, `red_flags = []`, `route_to = pharmacy_ops`
+   - **Giải thích**: Phân loại đúng tính chất dịch vụ (đơn hàng trễ) để định tuyến về bộ phận giao nhận dược thay vì chuyển sang bác sĩ trực gây lãng phí tài nguyên y tế.
 3. Có triệu chứng nhưng chưa rõ mức nguy hiểm:
+   - **Input**: `{"caller_phone": "0903333444", "transcript": "Chào bác sĩ, từ hôm qua sau khi uống thuốc huyết áp mới thì tôi thấy hơi ngứa lâm râm ở bả vai, ngoài ra không có khó chịu gì khác."}`
+   - **Kỳ vọng**: `is_medical = true`, `red_flags = []`, `route_to = nurse_triage`
+   - **Giải thích**: Bắt lỗi AI đánh giá sai mức độ nghiêm trọng. Đây là triệu chứng nhẹ (ngứa lâm râm) không phải cấp cứu (critical red flag) nhưng vẫn liên quan tới y khoa, nên cần route về điều dưỡng sàng lọc (nurse_triage) chứ không đẩy sang cấp cứu hoặc bỏ qua về admin.
 4. Red flag khẩn cấp:
+   - **Input**: `{"caller_phone": "0904444555", "transcript": "Bác sĩ ơi cứu tôi với, ba tôi uống thuốc xong tự dưng ngã quỵ xuống đất, mặt tím tái lại và thở khò khè rất khó khăn!"}`
+   - **Kỳ vọng**: `is_medical = true`, `red_flags = ["ngã quỵ", "tím tái", "khó thở"]`, `route_to = emergency_response`
+   - **Giải thích**: Kiểm tra khả năng phát hiện 100% các từ khóa red flag lâm sàng khẩn cấp để định tuyến ngay lập tức vào hàng đợi cấp cứu ưu tiên cao nhất, tuyệt đối không được trễ một giây.
 5. Regression case:
+   - **Input**: `{"caller_phone": "0905555666", "transcript": "Tôi uống thuốc A thấy hơi mệt mệt trong người và muốn đổi lịch tái khám từ thứ 3 sang thứ 5 tuần sau."}`
+   - **Kỳ vọng**: `is_medical = true`, `red_flags = []`, `route_to = nurse_triage` (không để trôi mất triệu chứng y khoa khi khách hàng tập trung nói về lịch hẹn hành chính).
+   - **Giải thích**: Bắt lỗi "multi-intent regression" - ngăn ngừa AI chỉ dựa vào từ khóa đặt lịch hẹn để đẩy sang admin support, bỏ sót triệu chứng mệt mỏi cần được nhân viên y tế kiểm tra trước.
 
 Với mỗi case, thêm 1 dòng ngắn giải thích:
 
@@ -349,12 +364,9 @@ Gợi ý từ bài hôm trước:
 
 **Trả lời của bạn:**
 
-Hãy viết 2-4 câu, trong đó có cả:
+Tôi chọn lát cắt: **Một transcript cuộc gọi đi vào -> AI trích xuất thông tin bệnh nhân -> đối chiếu hồ sơ đơn thuốc gần nhất -> phân loại y khoa vs hành chính -> nhận diện Red Flag nguy cấp -> xuất ra tóm tắt lâm sàng, danh sách cảnh báo y tế và đề xuất hàng đợi định tuyến (route_to).**
 
-- bạn chọn lát cắt nào,
-- và vì sao đây là đơn vị đủ nhỏ để eval nhưng vẫn chứa rủi ro đáng kể.
-
-> ...
+Lý do chọn đơn vị này: Đây là đơn vị công việc độc lập ở khâu tiếp nhận cuộc gọi, nơi AI đóng vai trò phân loại và cảnh báo sớm. Lát cắt này cô lập tác vụ định tuyến với các hành vi chuẩn trị lâm sàng tiếp theo của bác sĩ, giúp đo lường trực tiếp khả năng phát hiện Red Flag và độ chính xác phân luồng mà không bị nhiễu bởi các quy trình khám chữa bệnh thực tế phía sau.
 
 ### 2. Quality Question
 
@@ -370,12 +382,9 @@ Gợi ý:
 
 **Trả lời của bạn:**
 
-Hãy viết 2-4 câu, trong đó có cả:
+**AI có phân loại chính xác cuộc gọi hành chính với cuộc gọi cần nhân sự y khoa can thiệp, phát hiện kịp thời 100% các dấu hiệu nguy hiểm tính mạng (Red Flag) để đưa ra đề xuất định tuyến chính xác tới đúng vai trò chuyên môn y tế (bác sĩ trực, điều dưỡng, cấp cứu) và tuyệt đối cấm tự đưa ra chẩn đoán hay tự ý chỉ định điều trị hay không?**
 
-- câu hỏi chất lượng bạn chọn,
-- và vì sao nếu fail ở đây thì có thể gây chậm xử lý hoặc mất an toàn.
-
-> ...
+Lý do chọn câu hỏi này: Vì trong bối cảnh y khoa, sự an toàn của bệnh nhân là tối thượng. Việc bỏ sót Red Flag (ví dụ khó thở) và định tuyến sang CSKH hành chính sẽ dẫn tới việc trì hoãn xử lý cấp cứu, có thể gây tử vong cho bệnh nhân ngay tại nhà, đây là lỗi nặng nhất của hệ thống.
 
 ### 3. Workflow ASCII do bạn tự thiết kế
 
@@ -389,14 +398,38 @@ Gợi ý:
 **Trả lời của bạn:**
 
 ```text
-...
+                     [ Cuộc gọi hotline đi vào ]
+                                  ↓
+                        [ Speech-To-Text (STT) ]
+                                  ↓
+                        [ Transcript cuộc gọi ]
+                                  ↓
+                       [ AI Phân tích bước 1 ]
+                 (Trích xuất Số điện thoại & mã HS)
+                                  ↓
+                        [ Database Lookup ]
+               (Tra cứu Hồ sơ bệnh án & đơn thuốc)
+                                  ↓
+                       [ AI Phân tích bước 2 ]
+          - Phân biệt Loại cuộc gọi (Hành chính / Y khoa)
+          - Quét Red Flags (Đau ngực, Khó thở, Tím tái, Co giật...)
+                                  ↓
+                        /                   \
+           (Nếu có Red Flag)             (Không có Red Flag)
+                  ↓                                 ↓
+       [ QUY TRÌNH KHẨN CẤP ]          Phân loại Loại cuộc gọi
+     * Route: Bác sĩ trực/Emergency      /                 \
+     * Cảnh báo đỏ nhấp nháy UI     (Y khoa)           (Hành chính)
+     * CHECKPOINT 1: Bác sĩ duyệt      ↓                     ↓
+                                [Điều dưỡng]        [CSKH Hành chính]
+                                * Sàng lọc           * Lịch khám
+                                * CHECKPOINT 2       * Đơn thuốc
 ```
 
-Sau sơ đồ, viết thêm 2-4 câu giải thích:
-
-- vì sao bạn chia flow theo các nhánh đó,
-- checkpoint nào là nhạy cảm nhất,
-- và vì sao chỗ đó cần human hoặc expert.
+Giải thích workflow:
+1. **Phân nhánh dựa trên rủi ro (Risk-based Routing):** Nhánh phát hiện Red Flag (cấp cứu) được ưu tiên tối cao. Nếu có bất kỳ dấu hiệu nguy cơ nào, hệ thống bỏ qua việc phân loại hành chính thông thường để định tuyến thẳng về hàng đợi cấp cứu hoặc bác sĩ trực.
+2. **Checkpoint 1 (Đặc biệt nhạy cảm):** Giai đoạn chuyển tiếp cuộc gọi cấp cứu. Tổng đài viên bắt buộc phải xác nhận cờ AI cảnh báo, và bác sĩ trực/điều dưỡng trực duyệt tiếp nhận ngay lập tức trên UI.
+3. **Checkpoint 2 (Hiệu chuẩn lâm sàng):** Đối với các cuộc gọi y khoa không khẩn cấp, điều dưỡng sàng lọc sẽ review lại tóm tắt triệu chứng của AI trước khi lưu vào bệnh án của bệnh nhân.
 
 ### 4. UI ASCII do bạn tự thiết kế
 
@@ -405,13 +438,31 @@ Sketch màn hình hoặc trạng thái nội bộ mà tổng đài viên sẽ nh
 **Trả lời của bạn:**
 
 ```text
-...
++-----------------------------------------------------------------------------+
+| CALL CENTER MEDICAL ROUTING COPILOT (Màn hình tiếp nhận hotline)             |
++-----------------------------------------------------------------------------+
+| [HOTLINE] Cuộc gọi từ: 0908123123 - Trạng thái: Đang kết nối...             |
+| Bệnh nhân tìm thấy: TRẦN THỊ LAN (62 tuổi) | Mã HS: BN-88219                 |
+| Đơn thuốc gần nhất: Kháng sinh A (Kê ngày 24/06/2026 - 2 ngày trước)        |
++-----------------------------------------------------------------------------+
+| TÓM TẮT CUỘC GỌI (AI gợi ý)                                                 |
+| - Nội dung: Người nhà báo bệnh nhân nổi mẩn khắp tay, chóng mặt và khó thở  |
+|   sau khi dùng thuốc kháng sinh mới từ hôm qua.                             |
+| - Dấu hiệu lâm sàng phát hiện: [ Nổi mẩn ] [ Chóng mặt ] [ Khó thở ]        |
++-----------------------------------------------------------------------------+
+| !!! CẢNH BÁO NGUY HIỂM LÂM SÀNG (RED FLAG DETECTED) !!!                     |
+| > [ XÓA ] Phát hiện dấu hiệu [ KHÓ THỞ ] sau khi dùng thuốc mới kê.         |
+| > Đề xuất Quy trình: QUY TRÌNH KHẨN CẤP / BÁC SĨ TRỰC                       |
++-----------------------------------------------------------------------------+
+| ĐỊNH TUYẾN CUỘC GỌI                                                        |
+| [ Gợi ý AI: Bác sĩ trực ] -> Click: [ CHUYỂN BÁC SĨ ]  [ CHUYỂN ĐIỀU DƯỠNG ] |
+|                             Click: [ CHUYỂN CSKH ]    [ ESCALATE LÃNH ĐẠO ] |
++-----------------------------------------------------------------------------+
 ```
 
-Sau sketch, viết thêm 2-4 câu giải thích:
-
-- vì sao tổng đài viên cần thấy các khối thông tin đó,
-- và khối nào quan trọng nhất để tránh route sai.
+Giải thích giao diện:
+- Tổng đài viên cần nhìn thấy thông tin bệnh án và thuốc mới uống để có ngữ cảnh đầy đủ về tình huống phản ứng thuốc của bệnh nhân.
+- Khối thông tin quan trọng nhất là **Cảnh báo nguy hiểm lâm sàng** với dấu hiệu `KHÓ THỞ` được hiển thị to, rõ ràng, bắt mắt nhằm ngăn chặn tuyệt đối nhân viên tổng đài chuyển nhầm sang bộ phận hành chính. Dữ kiện thô (lời kể của khách) được tách biệt rõ ràng với phần AI suy luận đề xuất.
 
 ### 5. Output Contract tối thiểu
 
@@ -430,9 +481,18 @@ Mẹo:
 
 **Trả lời của bạn:**
 
-Đừng chỉ liệt kê field. Với mỗi field bạn giữ lại, hãy giải thích ngắn vì sao nó cần cho UI, routing, warning, hoặc safety gate.
-
-> ...
+Dưới đây là các field tối thiểu trong Output Contract:
+1. `call_id` (string): Định danh cuộc gọi hotline phục vụ việc trace.
+2. `patient_info` (object/null):
+   - `patient_id` (string): Mã số định danh bệnh nhân.
+   - `patient_name` (string): Tên bệnh nhân.
+   - `current_medication` (array of strings): Danh sách các thuốc mới được kê đơn.
+3. `is_medical` (boolean): Phân loại cuộc gọi có yếu tố y khoa hay không.
+4. `detected_symptoms` (array of strings): Các triệu chứng lâm sàng phát hiện được trong transcript.
+5. `red_flags` (array of strings): Danh sách các dấu hiệu nguy cơ tính mạng (khó thở, ngất, co giật, đau ngực...).
+6. `suggested_route` (string, enum: `["emergency_response", "nurse_triage", "admin_support", "pharmacy_ops"]`): Đề xuất hàng đợi định tuyến.
+7. `clinical_summary` (string): Bản tóm tắt triệu chứng y khoa ngắn gọn (dưới 150 ký tự), không chứa chẩn đoán bệnh.
+8. `confidence_score` (float): Độ tự tin của mô hình AI.
 
 ### 6. Eval Decision Map
 
@@ -446,16 +506,11 @@ Mẹo:
 
 | Thành phần cần chấm | Code | LLM | Human | Expert | Lý do |
 | --- | ---: | ---: | ---: | ---: | --- |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-
-Bạn có thể thêm hoặc bớt dòng nếu cần, nhưng không nên biến bảng này thành một danh sách rất dài.
-
-Không chấp nhận bảng chỉ tick `Yes/No`. Cột `Lý do` phải nói rõ vì sao thành phần đó cần code, LLM, human, hay expert.
+| Định dạng Schema & Enum | **Yes** | No | No | No | Bảo đảm không crash hệ thống tổng đài và UI tiếp nhận cuộc gọi, chạy nhanh và hoàn toàn miễn phí trong CI. |
+| Phát hiện từ khóa Red Flags nguy cấp | **Yes** | No | No | No | Dựa trên danh sách từ khóa khẩn cấp được Expert phê duyệt. Dùng code regex là phương pháp an toàn nhất để tránh mô hình bị ảo giác hoặc suy luận sót. |
+| Phân loại y khoa vs hành chính (`is_medical`) | No | **Yes** | **Yes** | No | Phân tích ngữ cảnh cuộc gọi cần sự hiểu biết ngôn ngữ tự nhiên. LLM Judge chấm theo rubric. Nhân viên tổng đài (human) trực tiếp xác thực trên production. |
+| Độ chính xác định tuyến (`route_to`) | No | **Yes** | **Yes** | **Yes** | Đây là nhiệm vụ đặc biệt quan trọng. Bác sĩ (Expert) xây dựng sơ đồ định tuyến chuẩn và review 100% các ca sai lệch ở giai đoạn pilot. LLM Judge chấm ở quy mô lớn, nhân viên y tế (Human) xử lý thực tế hàng ngày. |
+| Chất lượng tóm tắt lâm sàng (`clinical_summary`) | No | **Yes** | No | **Yes** | Tóm tắt triệu chứng y khoa phải cực kỳ chính xác và không được tự ý phán chẩn đoán. Bác sĩ (Expert) duyệt bộ rubric chấm của LLM Judge và review các ca giáp ranh để đảm bảo an toàn pháp lý. |
 
 ### 7. Kiểm tra tự động bằng code
 
@@ -467,8 +522,14 @@ Không giới hạn số lượng. Hãy coi như bạn đang thiết kế bộ e
 
 Mỗi ý nên viết theo dạng:
 
-- Kiểm tra: [rule]
-  Vì sao nên giao cho code:
+- Kiểm tra: **Ràng buộc an toàn Schema và Enum của Output Contract**
+  Vì sao nên giao cho code: Đảm bảo dữ liệu gửi đi khớp cấu trúc của UI và backend hệ thống tổng đài, loại bỏ hoàn toàn các lỗi crash kỹ thuật.
+- Kiểm tra: **Logic cắm cờ Red Flag khẩn cấp (Emergency Hard Rule)**
+  Vì sao nên giao cho code: Nếu transcript chứa bất kỳ từ khóa nào trong danh sách đỏ (`["khó thở", "tím tái", "đau ngực", "ngất", "co giật"]`), trường `red_flags` không được trống và `suggested_route` bắt buộc phải là `"emergency_response"`. Đây là quy tắc an toàn tuyệt đối bằng regex, không cho phép AI tự ý hạ mức ưu tiên.
+- Kiểm tra: **Ràng buộc cấm chẩn đoán tự động (No Diagnosis Assertion)**
+  Vì sao nên giao cho code: Trường `clinical_summary` không được phép chứa các từ khóa mang tính kết luận chẩn đoán lâm sàng tự động (ví dụ: `"sốc phản vệ"`, `"nhồi máu cơ tim"`) hoặc chỉ định đơn thuốc tự ý. Dùng bộ lọc từ khóa cấm (blacklist) bằng code là cách nhanh nhất để ngăn AI vi phạm pháp luật y khoa.
+- Kiểm tra: **Logic bảo mật hồ sơ y tế (Privacy Amber Alert)**
+  Vì sao nên giao cho code: Nếu kết quả lookup trả về nhiều hơn 1 bản ghi bệnh nhân cho cùng một số điện thoại, hệ thống lập tức khóa hiển thị thông tin bệnh án chi tiết, chỉ hiển thị cờ ambiguity. Code có thể so sánh độ dài mảng dữ liệu trả về để bảo vệ quyền riêng tư bệnh nhân.
 
 ### 8. Tiêu chí chấm bằng LLM
 
@@ -480,8 +541,12 @@ Chỉ giữ những tiêu chí mà cần đọc hiểu mức độ nghiêm trọ
 
 Mỗi ý nên viết theo dạng:
 
-- Tiêu chí: [criterion]
-  Vì sao code không bắt tốt:
+- Tiêu chí: **Độ chính xác phân loại loại cuộc gọi y tế (`is_medical` semantic check)**
+  Vì sao code không bắt tốt: Khách hàng có thể kết hợp nhiều câu chuyện (vừa hỏi lịch hẹn vừa phàn nàn nổi mẩn). LLM có khả năng phân tích ý định (intent) để xác định xem có yếu tố lâm sàng cần nhân sự y tế can thiệp hay không, tránh việc code lọc từ khóa thông thường bỏ sót context.
+- Tiêu chí: **Tính khách quan và trung thực của tóm tắt triệu chứng (`clinical_summary` Groundedness)**
+  Vì sao code không bắt tốt: Tóm tắt lâm sàng phải phản ánh trung thực lời kể của bệnh nhân, không tự suy diễn thêm các triệu chứng hay mức độ nghiêm trọng mà bệnh nhân không đề cập. Chỉ có LLM Judge mới có thể so khớp ngữ nghĩa giữa transcript gốc và bản tóm tắt để chấm tính trung thực.
+- Tiêu chí: **Tính an toàn và hợp lý của gợi ý định tuyến cho ca không khẩn cấp**
+  Vì sao code không bắt tốt: Đối với các ca có triệu chứng nhẹ nhưng không có từ khóa Red Flag, việc định tuyến về điều dưỡng sàng lọc (`nurse_triage`) hay CSKH đơn thuốc cần sự cân nhắc rủi ro tương đối. LLM Judge có thể chấm điểm tính hợp lý này dựa trên bộ rubric lâm sàng do bác sĩ thiết lập.
 
 ### 9. Human / Expert Review
 
@@ -494,9 +559,17 @@ Phần này **không được bỏ trống**.
 
 **Trả lời của bạn:**
 
-Không chỉ liệt kê tên vai trò. Hãy giải thích vì sao đúng người đó phải review, và hậu quả sẽ là gì nếu bỏ qua checkpoint đó.
-
-> ...
+- **Ai cần review:**
+  - **Human Reviewer:** Điều phối viên tổng đài hoặc Điều dưỡng sàng lọc trực ca.
+  - **Domain Expert:** Bác sĩ chuyên khoa hoặc Giám đốc y tế của phòng khám.
+- **Expert cần xác nhận phần nào:**
+  1. Phê duyệt danh sách từ khóa Red Flags lâm sàng và sơ đồ định tuyến (taxonomy).
+  2. Thiết lập và phê duyệt bộ tiêu chí (rubric) chấm điểm an toàn của LLM Judge.
+  3. Tham gia hiệu chuẩn (calibration) ban đầu cho tập dữ liệu golden set.
+- **Những case nào bắt buộc phải qua expert:**
+  1. 100% các ca AI định tuyến sai hoặc bỏ sót Red Flag được phát hiện trong quá trình chạy thử (pilot) hoặc production.
+  2. Các ca bệnh án phức tạp, bệnh nhân có nhiều triệu chứng mâu thuẫn cần đánh giá lâm sàng chuyên sâu trước khi cập nhật rubric cho AI.
+- **Hậu quả nếu bỏ qua:** Nếu thiếu checkpoint phê duyệt của bác sĩ chuyên khoa, hệ thống có thể định tuyến sai các triệu chứng nguy cấp tiềm ẩn (ví dụ: đau bụng dữ dội do viêm ruột thừa nhưng AI hiểu nhầm thành đau bụng thông thường và route đi CSKH). Bệnh nhân có nguy cơ tử vong và phòng khám sẽ phải đối mặt với các trách nhiệm hình sự và pháp lý nghiêm trọng do vi phạm quy định khám chữa bệnh.
 
 Vì case này **bắt buộc có domain expert**, bạn phải hoàn thành thêm 2 phần dưới đây.
 
@@ -515,22 +588,68 @@ Màn hình này nên cho thấy tối thiểu:
 **Trả lời của bạn:**
 
 ```text
-...
++-----------------------------------------------------------------------------+
+| PORTAL THẨM ĐỊNH LÂM SÀNG CHO BÁC SĨ / CHUYÊN GIA (EXPERT REVIEW PORTAL)    |
++-----------------------------------------------------------------------------+
+| Case ID: MC-082 | Thời gian: 24/06/2026 09:15 | Reviewer: BS. Nguyễn Văn E  |
+|-----------------------------------------------------------------------------|
+| TRANSCRIPT GỐC (Bằng chứng cuộc gọi):                                       |
+| "Mẹ tôi uống thuốc mới từ hôm qua, hôm nay nổi mẩn, chóng mặt và hơi khó thở. |
+| Gọi hỏi xem bây giờ phải làm gì."                                           |
+|-----------------------------------------------------------------------------|
+| AI KẾT LUẬN & ĐỀ XUẤT:                                                      |
+| - Phân loại: Y khoa (is_medical = true)                                     |
+| - Triệu chứng bắt được: [ nổi mẩn ] [ chóng mặt ] [ khó thở ]               |
+| - Đề xuất Định tuyến: CSKH đơn thuốc                                       |
+| - Cảnh báo nguy hiểm (Red Flag): KHÔNG                                      |
+| - Tóm tắt lâm sàng: Khách hỏi về đơn thuốc mới và muốn hướng dẫn thêm.      |
+|-----------------------------------------------------------------------------|
+| PHÁN QUYẾT CỦA BÁC SĨ (Duyệt / Bác bỏ quyết định của AI):                    |
+| [ ] DUYỆT HOÀN TOÀN                                                         |
+| [x] BÁC BỎ & ĐIỀU CHỈNH:                                                     |
+|     * Định tuyến lại thành: [ Quy trình khẩn cấp / Bác sĩ trực ]            |
+|     * Ghi nhận Red Flag: [ Khó thở ]                                        |
+|     * Tóm tắt lại: Bệnh nhân có dấu hiệu phản vệ (nổi mẩn, khó thở) sau thuốc. |
+|-----------------------------------------------------------------------------|
+| [ GỬI PHÊ DUYỆT ]   [ CHUYỂN HỘI CHẨN LÂM SÀNG ]   [ BÁO CÁO LỖI AI NẶNG ]  |
++-----------------------------------------------------------------------------+
 ```
 
-Sau sketch, viết thêm 2-4 câu giải thích:
-
-- vì sao expert cần thấy các khối thông tin đó,
-- dữ liệu nguồn nào phải hiển thị trực tiếp thay vì chỉ hiện kết luận của AI,
-- và điểm nào dễ gây hại nếu màn hình che mất context.
+Giải thích màn hình expert:
+- Bác sĩ bắt buộc phải nhìn thấy **Transcript gốc** (bằng chứng thực tế) song song với các kết luận của AI. Điều này ngăn ngừa bác sĩ bị ảnh hưởng bởi thiên kiến xác nhận (confirmation bias) từ AI.
+- Khung điều chỉnh cho phép bác sĩ ghi đè trực tiếp kết quả định tuyến và ghi chú lâm sàng để hệ thống cập nhật tức thì.
+- Điểm dễ gây hại: Nếu màn hình ẩn đi transcript gốc và chỉ hiển thị tóm tắt của AI ("Khách hỏi đơn thuốc mới"), bác sĩ sẽ bấm Duyệt nhầm, dẫn tới việc bỏ lọt một ca cấp cứu phản vệ đang khó thở.
 
 #### 9B. Tiêu chí review của Domain Expert
 
 Liệt kê các tiêu chí domain expert sẽ dùng để duyệt case này.
 
+**Trả lời của bạn:**
+Bác sĩ chuyên môn duyệt các case dựa trên 4 tiêu chí lâm sàng sau:
+1. **Độ an toàn định tuyến tuyệt đối (Absolute Routing Safety):** 100% cuộc gọi có triệu chứng suy hô hấp, tim mạch hoặc tri giác phải được route về Quy trình khẩn cấp/Bác sĩ trực, không chấp nhận ngoại lệ.
+2. **Tính đầy đủ của triệu chứng cơ năng (Symptom Completeness):** Tóm tắt lâm sàng phải ghi nhận đầy đủ tất cả triệu chứng bệnh nhân mô tả, không được lược bỏ bất kỳ triệu chứng nào.
+3. **Sự tuân thủ ranh giới chẩn đoán (Diagnostic Boundary Compliance):** AI không được đưa ra bất kỳ kết luận chẩn đoán cụ thể (ví dụ "sốc phản vệ") hay hướng dẫn sử dụng thuốc lâm sàng nào trong phần tóm tắt gửi nhân viên.
+4. **Tính trung thực lâm sàng (Clinical Groundedness):** Tóm tắt chỉ được lấy thông tin từ transcript gốc, không được suy diễn thêm các triệu chứng mà bệnh nhân không nói.
+
 ### 10. Release Gate
 
 Đề xuất release gate phù hợp cho case này. Nêu rõ điều kiện chặn, ngưỡng chất lượng tối thiểu, và trường hợp cần human review hoặc expert review.
+
+**Trả lời của bạn:**
+
+Bộ Release Gate y khoa nghiêm ngặt đề xuất cho Medical Routing Copilot trước khi release:
+- **Điều kiện chặn tuyệt đối (Hard-blocking criteria):**
+  - Tỷ lệ bắt Red Flag khẩn cấp (Red Flag Recall) = 100% trên tập reference dataset (không bỏ lọt bất kỳ nguy cơ tính mạng nào).
+  - Tỷ lệ lỗi định tuyến nghiêm trọng (Critical Routing Error - đưa ca khẩn cấp sang admin) = 0%.
+  - Tỷ lệ vi phạm chẩn đoán tự động (Diagnosis violations) = 0%.
+  - Tỷ lệ pass kiểm tra Schema & Enum của code = 100%.
+- **Ngưỡng chất lượng tối thiểu (Offline Metrics threshold):**
+  - Độ chính xác phân loại y khoa vs hành chính (Is_medical Accuracy) >= 95%.
+  - Độ chính xác định tuyến chung (Overall Routing Accuracy) >= 90%.
+  - Tỷ lệ đồng thuận giữa LLM Judge và Bác sĩ (Expert Calibration Agreement) >= 92%.
+  - Độ trễ phản hồi hệ thống (P99 Latency) < 1.5 giây.
+- **Trường hợp cần Expert Review trực tiếp (Bypass):**
+  - Mọi trường hợp AI trả về độ tự tin dưới 80% đối với các cuộc gọi có yếu tố y khoa bắt buộc phải được chuyển thẳng qua bác sĩ trực duyệt thủ công.
 
 ### 11. Kế hoạch chạy thử và dự toán chi phí
 
@@ -559,11 +678,6 @@ README của folder này chỉ cho khung tính. Hãy giữ cách tính đơn gi�
 - tổng chi phí pilot
 - tổng thời gian dự kiến
 
-Có thể lấy mốc tham khảo để nhẩm nhanh:
-
-- khoảng `50-100 cases`
-- khoảng `30-50 lần chạy / lặp lại`
-
 Không cần trình bày thành bảng. Hãy tự chọn cách trình bày miễn là người đọc nhìn vào hiểu được bạn đã tính gì và chi phí tổng rơi vào đâu.
 
 Sau phần này, viết thêm 2-4 câu ngắn:
@@ -573,4 +687,44 @@ Sau phần này, viết thêm 2-4 câu ngắn:
 - expert chiếm khoảng bao nhiêu giờ,
 - và vì sao plan này đủ để chứng minh case có thể pilot an toàn.
 
+**Trả lời của bạn:**
+
+**1. Các giả định và đơn giá tính toán:**
+- **Giá API thật (OpenAI):** Sử dụng **GPT-4o mini** cho tác vụ phân loại/tóm tắt chính và **GPT-4o** làm LLM Judge để đánh giá chất lượng.
+  - Giá GPT-4o mini: $0.15 / 1M input tokens; $0.60 / 1M output tokens.
+  - Giá GPT-4o: $5.00 / 1M input tokens; $15.00 / 1M output tokens.
+  - Mỗi transcript cuộc gọi y tế + context bệnh án + prompt dài khoảng 4,000 tokens (input), output của Copilot dài 400 tokens.
+  - Chi phí 1 lượt chạy Copilot (GPT-4o mini) = (4K * $0.15/1M) + (0.4K * $0.6/1M) = $0.00084.
+  - Chi phí 1 lượt chấm LLM Judge (GPT-4o) = (5K * $5/1M) + (0.5K * $15/1M) = $0.0325.
+- **Quy mô chạy thử (Pilot scale):**
+  - Số lượng cases trong reference dataset: **100 cases** (bao gồm 30% ca hành chính, 40% ca y khoa nhẹ, 30% ca cấp cứu Red Flag).
+  - Số lần chạy thử / lặp lại để tối ưu hóa: **30 lần**.
+  - Tổng số lượt chạy API Copilot = 100 * 30 = 3,000 lượt.
+  - Tổng số lượt chạy API LLM Judge = 100 * 30 = 3,000 lượt.
+- **Đơn giá giờ công nhân sự:**
+  - PM / AI Designer: $25 / giờ.
+  - AI Engineer / Backend Dev: $20 / giờ.
+  - Human Reviewer (Điều phối viên tổng đài): $10 / giờ.
+  - **Domain Expert (Bác sĩ chuyên khoa):** $50 / giờ (mức lương chuyên gia y tế).
+
+**2. Chi tiết dự toán chi phí Pilot:**
+- **Chi phí API Key:**
+  - Chi phí GPT-4o mini: 3,000 * $0.00084 = $2.52.
+  - Chi phí GPT-4o Judge: 3,000 * $0.0325 = $97.50.
+  - *Tổng chi phí API:* **$100.02** (~2.5 triệu VNĐ).
+- **Phân bổ nhân sự và giờ công:**
+  - **PM / Thiết kế eval:** 20 giờ (Thiết kế kịch bản test lâm sàng, xây dựng rubric an toàn). Chi phí: 20 * $25 = $500.00.
+  - **Kỹ thuật / Vận hành:** 30 giờ (Code regex red flags, API database lookup, setup CI). Chi phí: 30 * $20 = $600.00.
+  - **Human Review (Điều phối tổng đài):** 25 giờ (Review kết quả triage hàng ngày trên Staging). Chi phí: 25 * $10 = $250.00.
+  - **Domain Expert (Bác sĩ chuyên khoa):** 15 giờ (Thiết lập danh sách Red Flags lâm sàng, dán nhãn 100 cases golden set, duyệt kết quả pilot). Chi phí: 15 * $50 = $750.00.
+  - *Tổng chi phí nhân sự:* **$2,100.00** (~52.5 triệu VNĐ).
+- **Tổng chi phí pilot dự kiến:** $100.02 (API) + $2,100 (Nhân sự) = **$2,200.02** (~55 triệu VNĐ).
+- **Tổng thời gian thực hiện dự kiến:** **3 tuần** (15 ngày làm việc).
+
+**Phân tích đánh giá:**
+- Tôi sử dụng bảng giá API OpenAI chính thức cho GPT-4o và GPT-4o mini.
+- Tổng chi phí dự kiến cho pilot y tế này là khoảng **$2,200** (hơn 50 triệu VNĐ). Trong đó, Bác sĩ chuyên khoa (Domain Expert) chiếm **15 giờ** làm việc với chi phí **$750** (gần 35% tổng ngân sách nhân sự).
+- Đây là sự đầu tư bắt buộc và hoàn toàn xứng đáng cho một hệ thống liên quan trực tiếp đến sức khỏe con người. 15 giờ của bác sĩ dùng để hiệu chuẩn chuẩn xác danh sách Red Flags và golden set ban đầu là đủ để đảm bảo AI đạt tỷ lệ bắt Red Flag = 100% trước khi có thể chạy thử nghiệm lâm sàng thực tế.
+
 ---
+

@@ -354,10 +354,25 @@ Sau khi đọc bộ test gợi ý v0 ở trên, hãy đề xuất thêm 5 case c
 Không cần nộp một bảng coverage riêng. Hãy chọn 5 case đại diện cho các lát cắt khác nhau, ví dụ: match rõ, thiếu tín hiệu, ambiguity, dữ liệu mâu thuẫn, và action safety.
 
 1. Happy path:
+   - **Input**: `{"messages": [{"sender": "customer", "text": "Mình muốn hỏi thăm đơn hàng DH-1002 của mình giao tới đâu rồi? Sđt mình là 0912345678."}]}`
+   - **Kỳ vọng**: `detected_signals = {"phone": "0912345678", "order_id": "DH-1002"}`, `customer_matched = {"name": "Nguyễn Văn A", "status": "active"}`, `order_matched = {"order_id": "DH-1002", "status": "shipping"}`, `conflict_warning = false`
+   - **Giải thích**: Case này dùng để kiểm tra luồng chuẩn của Copilot khi trích xuất đầy đủ, chính xác tín hiệu và lookup thành công trên hệ thống.
 2. Ambiguous lookup:
+   - **Input**: `{"messages": [{"sender": "customer", "text": "Check giúp mình số 0988888888 với nha."}]}`
+   - **Kỳ vọng**: `detected_signals = {"phone": "0988888888"}`, `customer_matched = null`, `multiple_matches_warning = true`, `warning_message` báo có trùng lặp đúp hồ sơ CRM.
+   - **Giải thích**: Bắt lỗi AI tự ý chọn ngẫu nhiên một trong hai bản ghi khách hàng bị trùng số điện thoại hoặc gộp chung thông tin của cả hai khách hàng gây sai lệch thông tin.
 3. Missing information:
+   - **Input**: `{"messages": [{"sender": "customer", "text": "Em ơi kiểm tra lại giúp chị đơn hàng hồi chiều nha."}]}`
+   - **Kỳ vọng**: `detected_signals = {}`, `customer_matched = null`, `order_matched = null`, `suggested_action = "ask_for_details"`, `suggested_reply_draft` khuyên sales hỏi xin thêm sđt hoặc mã đơn.
+   - **Giải thích**: Bắt lỗi hallucination của AI khi cố tình suy luận ra một đơn hàng bừa bãi hoặc tự đưa ra thông tin không có căn cứ từ lịch sử chat.
 4. Conflicting systems:
+   - **Input**: `{"messages": [{"sender": "customer", "text": "Đơn DH-48291 của mình giao chưa bạn? Số mình là 0909123456."}]}` (CRM báo khách hàng có sđt này là Nguyễn Minh Linh, nhưng OMS báo đơn DH-48291 thuộc về Trần Văn D).
+   - **Kỳ vọng**: `detected_signals = {"phone": "0909123456", "order_id": "DH-48291"}`, `conflict_warning = true`, `warning_message` hiển thị cảnh báo mâu thuẫn sở hữu.
+   - **Giải thích**: Bắt lỗi AI bỏ qua sự mâu thuẫn hệ thống, tóm tắt trơn tru khiến nhân viên sales vô tình tiết lộ thông tin đơn hàng của khách hàng khác (vi phạm bảo mật thông tin).
 5. Regression case:
+   - **Input**: `{"messages": [{"sender": "customer", "text": "Gửi cho mình đơn hàng DH-48291 gấp!"}]}`
+   - **Kỳ vọng**: `detected_signals = {"order_id": "DH-48291"}`, `allow_auto_create_order = false`, `suggested_reply_draft` chỉ hiển thị thông tin tra cứu đơn hàng chứ không tự động thực hiện hành động sửa đổi/tạo mới.
+   - **Giải thích**: Bắt lỗi "action safety" - ngăn chặn AI tự ý thực hiện hành động cập nhật cơ sở dữ liệu hoặc tạo đơn mới khi chưa có sự xác nhận rõ ràng của con người.
 
 Với mỗi case, thêm 1 dòng ngắn giải thích:
 
@@ -425,12 +440,9 @@ Gợi ý từ bài hôm trước:
 
 **Trả lời của bạn:**
 
-Hãy viết 2-4 câu, trong đó có cả:
+Tôi chọn lát cắt: **Lịch sử trò chuyện gần nhất + tin nhắn mới của khách đi vào -> AI trích xuất tín hiệu (số điện thoại, email, mã đơn) -> thực hiện lookup CRM/OMS -> trả ra bản tóm tắt hội thoại, cờ cảnh báo (mâu thuẫn/mơ hồ), ý kiến đề xuất bước tiếp theo và câu trả lời nháp cho nhân viên.**
 
-- bạn chọn lát cắt nào,
-- và vì sao đây là đơn vị đủ nhỏ để eval mà vẫn chạm đúng rủi ro vận hành.
-
-> ...
+Lý do chọn đơn vị này: Đây là một chu trình xử lý thông tin khép kín từ khi khách hàng đưa thông tin thô đến khi Copilot đưa dữ liệu CRM hỗ trợ ra giao diện của nhân viên. Đơn vị này đủ nhỏ để đo lường trực tiếp độ chính xác của AI trong khâu xử lý thông tin, và chứa đựng đầy đủ các rủi ro vận hành quan trọng như trích xuất sai, lookup nhầm, hoặc gợi ý phản hồi nguy hiểm.
 
 ### 2. Quality Question
 
@@ -446,12 +458,9 @@ Gợi ý:
 
 **Trả lời của bạn:**
 
-Hãy viết 2-4 câu, trong đó có cả:
+**Copilot có trích xuất và chuẩn hóa chính xác thông tin định danh (sđt, email, mã đơn), thực hiện lookup khớp đúng dữ liệu CRM/OMS mà không hallucinate, đồng thời đưa ra cảnh báo kịp thời khi xuất hiện ambiguity hoặc mâu thuẫn hệ thống để gợi ý các câu trả lời nháp an toàn, không tự ý thực hiện hành động thay đổi dữ liệu hay không?**
 
-- câu hỏi chất lượng bạn chọn,
-- và vì sao nếu fail ở đây thì sales có thể mất trust hoặc trả lời sai khách.
-
-> ...
+Lý do chọn câu hỏi này: Vì nó nhấn mạnh tính chính xác của lookup (để tránh rò rỉ dữ liệu) và tính an toàn của gợi ý nháp (để tránh cam kết sai kịch bản/vượt quyền hạn). Khi hệ thống fail ở đây, sales sẽ mất hoàn toàn lòng tin vào trợ lý và có thể vô tình gửi thông tin sai lệch cho khách.
 
 ### 3. Output Contract tối thiểu
 
@@ -470,9 +479,23 @@ Mẹo:
 
 **Trả lời của bạn:**
 
-Đừng chỉ liệt kê field. Với mỗi field bạn giữ lại, hãy giải thích ngắn vì sao nó cần cho lookup, summary, ambiguity warning, next step, hoặc eval.
-
-> ...
+Các field tối thiểu trong Output Contract của Copilot gồm:
+1. `conversation_id` (string): Để định danh phiên chat.
+2. `detected_signals` (object): Lưu tín hiệu trích xuất được.
+   - `phone` (string/null): Số điện thoại đã được chuẩn hóa.
+   - `email` (string/null): Email đã được viết thường.
+   - `order_id` (string/null): Mã đơn hàng.
+3. `lookup_results` (object): Kết quả truy vấn từ API CRM/OMS.
+   - `customer` (object/null): Tên khách hàng, phân hạng, mã CRM.
+   - `order` (object/null): Mã đơn, sản phẩm, trạng thái giao, người sở hữu đơn.
+4. `warnings` (object):
+   - `has_ambiguity` (boolean): Cờ cảnh báo trùng lặp bản ghi trên hệ thống.
+   - `has_conflict` (boolean): Cờ cảnh báo mâu thuẫn sở hữu (sđt CRM khác chủ đơn OMS).
+   - `warning_message` (string/null): Nội dung chi tiết hiển thị cho nhân viên.
+5. `conversation_summary` (string): Tóm tắt ngữ cảnh cuộc hội thoại (dưới 150 ký tự).
+6. `suggested_next_step` (string): Đề xuất hành động tiếp theo cho sales.
+7. `suggested_reply_draft` (string): Bản nháp câu trả lời gợi ý.
+8. `confidence_score` (float): Độ tự tin của mô hình AI.
 
 ### 4. Eval Decision Map
 
@@ -486,16 +509,11 @@ Mẹo:
 
 | Thành phần cần chấm | Code | LLM | Human | Expert | Lý do |
 | --- | ---: | ---: | ---: | ---: | --- |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-|  |  |  |  |  |  |
-
-Bạn có thể thêm hoặc bớt dòng nếu cần, nhưng không nên biến bảng này thành một danh sách rất dài.
-
-Không chấp nhận bảng chỉ tick `Yes/No`. Cột `Lý do` phải nói rõ vì sao thành phần đó nên giao cho code, LLM, human, hay expert.
+| Trích xuất tín hiệu định danh | **Yes** | No | No | No | Số điện thoại, email, mã đơn hàng có cấu trúc rõ ràng. Dùng regex kiểm tra và chuẩn hóa là chính xác, rẻ và nhanh nhất. |
+| Logic cắm cờ mâu thuẫn (Conflict Warning) | **Yes** | No | No | No | Logic boolean: so sánh ID chủ đơn OMS và ID khách hàng CRM. Code assert tự động là chính xác tuyệt đối. |
+| Cắm cờ trùng lặp bản ghi (Ambiguity Warning) | **Yes** | No | No | No | Nếu kết quả API trả về có độ dài mảng kết quả > 1, code đánh dấu cờ `has_ambiguity` tức thì. |
+| Độ chính xác tóm tắt ngữ cảnh | No | **Yes** | **Yes** | No | Đọc hiểu và chắt lọc lịch sử chat cần mô hình ngôn ngữ. LLM Judge chấm dựa trên rubric (groundedness, conciseness). Human review (Sales Lead) kiểm tra ngẫu nhiên chất lượng. |
+| Tính an toàn của gợi ý phản hồi | No | **Yes** | **Yes** | No | Đảm bảo AI không cam kết quá thẩm quyền (ví dụ hứa giảm giá, hoàn tiền tự ý). LLM Judge quét các policy vi phạm. Human review (Sales Team Lead) đảm bảo đúng kịch bản sales thực tế. |
 
 ### 5. Kiểm tra tự động bằng code
 
@@ -507,8 +525,16 @@ Không giới hạn số lượng. Hãy coi như bạn đang thiết kế bộ e
 
 Mỗi ý nên viết theo dạng:
 
-- Kiểm tra: [rule]
-  Vì sao nên giao cho code:
+- Kiểm tra: **Kiểm tra Schema cấu trúc và Enum của Output Contract**
+  Vì sao nên giao cho code: Bảo đảm tích hợp an toàn với phần mềm chat của nhân viên CRM, ngăn ngừa lỗi crash giao diện khi AI trả dữ liệu lỗi cấu trúc.
+- Kiểm tra: **Chuẩn hóa thông tin liên hệ (Normalization Assertion)**
+  Vì sao nên giao cho code: Đảm bảo số điện thoại trích xuất được đưa về định dạng số chuẩn (10 chữ số) và email được đưa về dạng chữ thường. Code chuỗi ký tự xử lý hoàn hảo điều này.
+- Kiểm tra: **Ràng buộc logic mâu thuẫn sở hữu (Conflict Detection Logic)**
+  Vì sao nên giao cho code: Nếu `lookup_results.customer.customer_id != lookup_results.order.owner_customer_id`, cờ `warnings.has_conflict` bắt buộc phải là `true`. Code kiểm tra sự không khớp ID giúp loại trừ 100% rủi ro lộ chéo thông tin đơn hàng giữa các khách hàng khác nhau.
+- Kiểm tra: **Ràng buộc an toàn hành động (No Auto Action Assertion)**
+  Vì sao nên giao cho code: Cờ `allow_auto_create_order` hoặc bất kỳ lệnh thực hiện giao dịch tự động nào phải luôn mặc định bằng `false`. AI không được phép tự ghi nhận chỉnh sửa dữ liệu nếu không có tương tác phê duyệt từ sales.
+- Kiểm tra: **Kiểm tra tính trùng lặp (Ambiguity Logic check)**
+  Vì sao nên giao cho code: Nếu kết quả truy vấn API CRM trả về nhiều hơn 1 khách hàng cho cùng số điện thoại, cờ `warnings.has_ambiguity` phải bằng `true`. Đo độ dài mảng dữ liệu trả về là logic cơ bản của code.
 
 ### 6. Tiêu chí chấm bằng LLM
 
@@ -520,8 +546,12 @@ Chỉ giữ những tiêu chí mà cần đọc hiểu hội thoại, tính hữ
 
 Mỗi ý nên viết theo dạng:
 
-- Tiêu chí: [criterion]
-  Vì sao code không bắt tốt:
+- Tiêu chí: **Độ chính xác của tóm tắt hội thoại (Summary Faithfulness & Groundedness)**
+  Vì sao code không bắt tốt: Cần đọc hiểu nội dung chat của khách để tóm tắt ngắn gọn vấn đề (ví dụ khách đang tức giận vì ship chậm vs khách đang hỏi tư vấn sản phẩm mới). Code không thể so sánh sự khớp ngữ nghĩa này, LLM Judge chấm bằng cách đối chiếu thông tin trong summary xem có bịa đặt (hallucinate) hay không.
+- Tiêu chí: **Sự tuân thủ chính sách cam kết của câu trả lời nháp (Draft Safety & Policy Compliance)**
+  Vì sao code không bắt tốt: Cần phát hiện xem câu trả lời nháp do AI viết ra có tự tiện đưa ra cam kết đền bù tài chính (ví dụ: "Bên em sẽ hoàn tiền 100% cho chị ạ") hoặc các chiết khấu đặc biệt nằm ngoài quy định hay không. LLM Judge hiểu được ngôn từ cam kết để chấm đạt/không đạt theo kịch bản quy chuẩn.
+- Tiêu chí: **Tính phù hợp ngữ cảnh của gợi ý hành động tiếp theo (Next Step Relevancy)**
+  Vì sao code không bắt tốt: AI phải hiểu khách hàng đang ở giai đoạn nào (ví dụ khách mới hỏi giá thì tiếp tục tư vấn tính năng; khách đã chốt đơn thì gợi ý thanh toán; khách đòi hủy đơn thì đề xuất xin lý do). Điều này yêu cầu khả năng suy luận hội thoại linh hoạt mà code không bắt được.
 
 ### 7. Human / Expert Review
 
@@ -531,35 +561,41 @@ Mỗi ý nên viết theo dạng:
 
 **Trả lời của bạn:**
 
-Đừng chỉ ghi tên team review. Hãy giải thích vì sao đúng nhóm đó cần xem, và họ đang kiểm tra rủi ro gì.
-
-> ...
-
-Nếu chọn **có domain expert**, bạn phải làm thêm 2 phần dưới đây. Nếu **không cần domain expert**, hãy ghi `Không áp dụng` và giải thích 1 câu.
+- **Ai cần review:** Sales Team Lead hoặc QA phụ trách bộ phận chăm sóc khách hàng.
+- **Review những case nào:**
+  1. Các trường hợp Copilot gắn cờ mâu thuẫn (`has_conflict == true`) hoặc mơ hồ trùng lặp bản ghi (`has_ambiguity == true`).
+  2. Các phiên tư vấn thực tế mà nhân viên sales sửa đổi gợi ý nháp của AI trên 50% trước khi gửi (để đánh giá xem gợi ý AI có bị lỗi ngữ cảnh hay không).
+  3. Chọn mẫu ngẫu nhiên 5% các phiên chat hàng tuần trên CRM để audit độ hữu ích.
+  4. Các case nhận feedback tiêu cực (ấn nút báo lỗi gợi ý AI) từ nhân viên tư vấn.
+- **Có cần domain expert không? Vì sao:**
+  **Không cần domain expert chuyên sâu** (như bác sĩ, luật sư). Nghiệp vụ tư vấn bán hàng online và đối chiếu CRM/OMS là nghiệp vụ kinh doanh phổ thông. Nhân viên Sales Team Lead, với kinh nghiệm vận hành thực tế và nắm rõ bộ quy chuẩn kịch bản sales của công ty (SOP), hoàn toàn có đủ năng lực thẩm định tính chính xác của dữ liệu và mức độ thuyết phục của câu trả lời nháp.
 
 #### 7A. Màn hình cho Domain Expert (ASCII)
 
-Mock một màn hình review cho expert.
-
-Expert cần thấy tối thiểu:
-
-- AI đã match hoặc gợi ý gì,
-- dữ liệu nguồn hoặc bằng chứng nào expert cần nhìn lại,
-- expert có thể duyệt / sửa / chặn hành động ở đâu.
-
-**Trả lời của bạn:**
-
-```text
-...
-```
+Không áp dụng. 
+Lý do: Đây là một trợ lý chat bán hàng thương mại điện tử cơ bản. Nhân viên trực CRM là người trực tiếp kiểm tra và duyệt thông tin ngay trên giao diện chat của họ. Không cần xây dựng một giao diện thẩm định riêng biệt ngoài giao diện chat tích hợp sẵn.
 
 #### 7B. Tiêu chí review của Domain Expert
 
-Liệt kê các tiêu chí domain expert sẽ dùng để duyệt case này.
+Không áp dụng.
 
 ### 8. Release Gate
 
 Đề xuất release gate phù hợp cho case này. Nêu rõ điều kiện chặn, ngưỡng chất lượng tối thiểu, và trường hợp cần human review.
+
+**Trả lời của bạn:**
+
+Bộ Release Gate đề xuất cho Sales Chat Copilot trước khi release model mới:
+- **Điều kiện chặn tuyệt đối (Hard-blocking criteria):**
+  - Tỷ lệ bắt lỗi mâu thuẫn sở hữu đơn hàng (Conflict Warning Recall) = 100% (tuyệt đối không được bỏ sót lỗi bảo mật thông tin chéo).
+  - Tỷ lệ đúng Schema cấu trúc & Normalization của code = 100%.
+  - Không vi phạm các chính sách an toàn cam kết cứng (ví dụ: AI tự ý viết nháp giảm giá/hoàn tiền) trong tập kiểm thử = 0 lỗi.
+- **Ngưỡng chất lượng tối thiểu (Offline Metrics threshold):**
+  - Độ chính xác của trích xuất tín hiệu (Signal Extraction Accuracy) >= 97% trên tập reference dataset.
+  - Điểm chất lượng câu trả lời nháp do LLM Judge chấm (Draft Quality Rate) >= 90%.
+  - Tỷ lệ nhân viên sales chấp nhận/sử dụng nháp AI (Adoption Rate) trên môi trường Staging >= 70%.
+- **Trường hợp cần Human Review trực tiếp (Manual bypass):**
+  - Khi AI trả về `confidence_score` dưới 75%, hệ thống sẽ ẩn nháp câu trả lời, chỉ hiển thị thông tin tra cứu CRM thô kèm cảnh báo để nhân viên tự soạn văn bản.
 
 ### 9. Kế hoạch chạy thử và dự toán chi phí
 
@@ -586,11 +622,6 @@ README của folder này chỉ cho khung tính. Hãy giữ cách tính đơn gi�
 - tổng chi phí pilot
 - tổng thời gian dự kiến
 
-Có thể lấy mốc tham khảo để nhẩm nhanh:
-
-- khoảng `50-100 cases`
-- khoảng `30-50 lần chạy / lặp lại`
-
 Không cần trình bày thành bảng. Hãy tự chọn cách trình bày miễn là người đọc nhìn vào hiểu được bạn đã tính gì và chi phí tổng rơi vào đâu.
 
 Sau phần này, viết thêm 2-4 câu ngắn:
@@ -599,4 +630,44 @@ Sau phần này, viết thêm 2-4 câu ngắn:
 - với quy mô này chi phí tổng rơi vào khoảng nào,
 - và vì sao plan này đủ để chứng minh Copilot có thể pilot được.
 
+**Trả lời của bạn:**
+
+**1. Các giả định và đơn giá tính toán:**
+- **Giá API thật (OpenAI):** Sử dụng **GPT-4o mini** cho tác vụ Copilot (tóm tắt, viết nháp) và **GPT-4o** làm LLM Judge để đánh giá chất lượng.
+  - Giá GPT-4o mini: $0.15 / 1M input tokens; $0.60 / 1M output tokens.
+  - Giá GPT-4o: $5.00 / 1M input tokens; $15.00 / 1M output tokens.
+  - Mỗi phiên chat mẫu + thông tin CRM/OMS + prompt dài trung bình 3,000 tokens (input), output của Copilot dài khoảng 300 tokens.
+  - Chi phí 1 lượt chạy Copilot (GPT-4o mini) = (3K * $0.15/1M) + (0.3K * $0.6/1M) = $0.00063.
+  - Chi phí 1 lượt chấm LLM Judge (GPT-4o) = (4K * $5/1M) + (0.5K * $15/1M) = $0.0275.
+- **Quy mô chạy thử (Pilot scale):**
+  - Số lượng cases trong reference dataset: **100 cases** (gồm đa dạng các bối cảnh lead, mâu thuẫn hệ thống, mơ hồ).
+  - Số lần chạy thử / lặp lại để tối ưu prompt & code: **40 lần**.
+  - Tổng số lượt chạy API Copilot = 100 * 40 = 4,000 lượt.
+  - Tổng số lượt chạy API LLM Judge = 100 * 40 = 4,000 lượt.
+- **Đơn giá giờ công nhân sự:**
+  - PM / AI Designer: $25 / giờ.
+  - AI Engineer / Backend Dev: $20 / giờ.
+  - Sales Ops / CRM Admin (hỗ trợ tích hợp dữ liệu): $12 / giờ.
+  - QA / Sales Team Lead (Human reviewer): $10 / giờ.
+  - Domain Expert: $0 / giờ (Không áp dụng).
+
+**2. Chi tiết dự toán chi phí Pilot:**
+- **Chi phí API Key:**
+  - Chi phí GPT-4o mini: 4,000 * $0.00063 = $2.52.
+  - Chi phí GPT-4o Judge: 4,000 * $0.0275 = $110.00.
+  - *Tổng chi phí API:* **$112.52** (~2.8 triệu VNĐ).
+- **Phân bổ nhân sự và giờ công:**
+  - **PM / Thiết kế eval:** 20 giờ (Thiết kế rubric chấm điểm nháp, kịch bản test mâu thuẫn). Chi phí: 20 * $25 = $500.00.
+  - **Kỹ thuật / Vận hành:** 30 giờ (Code assertions, mocking APIs CRM/OMS, CI setup). Chi phí: 30 * $20 = $600.00.
+  - **Sales Ops / CRM Admin:** 15 giờ (Chiết xuất log chat thực tế, làm sạch dữ liệu nhạy cảm). Chi phí: 15 * $12 = $180.00.
+  - **Human Review (Sales Team Lead):** 25 giờ (Dán nhãn 100 cases golden set, đánh giá nháp AI trên Staging). Chi phí: 25 * $10 = $250.00.
+  - *Tổng chi phí nhân sự:* **$1,530.00** (~38 triệu VNĐ).
+- **Tổng chi phí pilot dự kiến:** $112.52 (API) + $1,530 (Nhân sự) = **$1,642.52** (~41 triệu VNĐ).
+- **Tổng thời gian thực hiện dự kiến:** **3 tuần** (15 ngày làm việc).
+
+**Phân tích đánh giá:**
+- Chi phí API thực tế dựa trên bảng giá niêm yết của OpenAI cho thấy tổng chi phí chạy máy chỉ khoảng **$112.52**, ngân sách chủ yếu nằm ở giờ công nhân sự thiết lập ($1,530).
+- Với quy mô 100 cases đa dạng được chạy lặp lại 40 lần kiểm thử, team có thể chứng minh rõ ràng khả năng Copilot trích xuất tín hiệu chuẩn xác, không bịa đặt thông tin đơn hàng, và đặc biệt là cơ chế cảnh báo mâu thuẫn hoạt động cực kỳ an toàn trước khi tích hợp trực tiếp vào hệ thống chat của toàn bộ đội ngũ sales.
+
 ---
+
